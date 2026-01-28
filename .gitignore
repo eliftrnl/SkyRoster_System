@@ -1,0 +1,81 @@
+# Bağımlılıklar
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Çevre değişkenleri
+.env
+.env.local
+.env.*.local
+.env.production
+
+# IDE ve Editör
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.sublime-project
+*.sublime-workspace
+
+# Test ve Coverage
+coverage/
+.nyc_output/
+test-results/
+junit.xml
+
+# Log dosyaları
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+server-log.txt
+
+# Build ve Dist
+dist/
+build/
+.next/
+out/
+
+# Docker
+.docker/
+docker-compose.override.yml
+
+# Database
+*.sql.bak
+*.sqlite
+*.db
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Sistem dosyaları
+Thumbs.db
+Desktop.ini
+
+# IDE Konfigürasyonları (platform spesifik)
+.vscode/settings.json
+.vscode/launch.json
+
+# Playwright
+test-results/
+playwright-report/
+.playwright/
+
+# Node versioning
+.nvmrc
+
+# Diğer
+*.bak
+*.tmp
+temp/
+.cache/

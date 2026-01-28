@@ -1,0 +1,55 @@
+# Auto detect text files and normalize line endings to LF
+* text=auto
+
+# Shell scripts
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# SQL dosyaları
+*.sql text eol=lf
+
+# JSON dosyaları
+*.json text eol=lf
+
+# Markdown dosyaları
+*.md text eol=lf
+
+# Dockerfile
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+
+# YAML dosyaları
+*.yaml text eol=lf
+*.yml text eol=lf
+
+# JavaScript/TypeScript dosyaları
+*.js text eol=lf
+*.ts text eol=lf
+*.jsx text eol=lf
+*.tsx text eol=lf
+
+# CSS/SCSS dosyaları
+*.css text eol=lf
+*.scss text eol=lf
+*.sass text eol=lf
+
+# Binary dosyaları
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mov binary
+*.mp4 binary
+*.mp3 binary
+*.gz binary
+*.zip binary
+*.7z binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary

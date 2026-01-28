@@ -1,0 +1,550 @@
+name: CI/CD Pipeline
+
+###############################################################################
+# TRIGGER EVENTS
+###############################################################################
+# Workflow ne zaman çalışacağını tanımla
+
+on:
+  push:
+    # Main branch push'unda çalış
+    branches:
+      - main
+      - develop
+      - 'feature/**'  # Feature branch'lerde de çalış
+    # Yalnızca backend/frontend dosyaları değiştiğinde çalış (opsiyonel)
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/ci.yml'
+      - 'package.json'
+      - '.env.test'
+
+  pull_request:
+    # PR açıldığında/güncellendiğinde çalış
+    branches:
+      - main
+      - develop
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/ci.yml'
+      - 'package.json'
+
+  # Manual trigger için
+  workflow_dispatch:
+
+###############################################################################
+# ENVIRONMENT VARIABLES
+###############################################################################
+# Global environment variables
+
+env:
+  NODE_VERSION: '18.x'
+  NODE_ENV: test
+  COVERAGE_THRESHOLD: 70
+  CACHE_KEY_VERSION: v1
+
+###############################################################################
+# JOBS
+###############################################################################
+# Parallel olarak çalışabilecek job'lar
+
+jobs:
+
+  ###############################################################################
+  # JOB 1: BACKEND - LINT, TEST, COVERAGE
+  ###############################################################################
+  backend:
+    name: Backend Tests & Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
+    # Step'lerden herhangi biri fail olursa job fail
+    # (Varsayılan davranış)
+    
+    strategy:
+      # Fail-fast: bir matrix item fail olursa diğerleri dursun
+      fail-fast: true
+      matrix:
+        # Farklı Node.js versiyonlarında test (opsiyonel)
+        node-version: ['18.x']
+
+    steps:
+      ###########################################################################
+      # STEP 1: Checkout Code
+      ###########################################################################
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          # PR merge commit'ini kullan (default)
+          fetch-depth: 0  # Full history for coverage comparison
+          
+      ###########################################################################
+      # STEP 2: Setup Node.js with Caching
+      ###########################################################################
+      - name: 🔧 Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          # npm cache'leme (hızlandırma)
+          cache: 'npm'
+          cache-dependency-path: 'backend/package-lock.json'
+
+      ###########################################################################
+      # STEP 3: Cache node_modules (alternatif caching strategy)
+      ###########################################################################
+      - name: 💾 Cache node_modules
+        uses: actions/cache@v3
+        with:
+          # Cache edilecek path'ler
+          path: backend/node_modules
+          # Cache key: OS + node version + lock file hash
+          key: ${{ runner.os }}-node-${{ matrix.node-version }}-backend-${{ hashFiles('backend/package-lock.json') }}-${{ env.CACHE_KEY_VERSION }}
+          # Restore key'ler (tam eşleşme yoksa bu'lardan restore et)
+          restore-keys: |
+            ${{ runner.os }}-node-${{ matrix.node-version }}-backend-
+            ${{ runner.os }}-node-
+
+      ###########################################################################
+      # STEP 4: Install Dependencies
+      ###########################################################################
+      - name: 📦 Install dependencies
+        working-directory: backend
+        run: |
+          echo "Installing backend dependencies..."
+          npm ci  # npm install'in production-ready versiyonu (reproducible)
+          echo "✓ Dependencies installed"
+
+      ###########################################################################
+      # STEP 5: Run Linter (ESLint)
+      ###########################################################################
+      - name: 🔍 Run ESLint
+        working-directory: backend
+        run: |
+          echo "Running ESLint..."
+          npm run lint
+          echo "✓ Linting completed"
+        # Linting fail olursa job fail olur (continue-on-error: false varsayılan)
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 6: Run Unit Tests
+      ###########################################################################
+      - name: ✅ Run unit tests
+        working-directory: backend
+        run: |
+          echo "Running unit tests..."
+          npm run test:unit -- --coverage --coverage-reporters=json --coverage-reporters=text
+          echo "✓ Unit tests completed"
+        env:
+          # Test ortamında çalışması için
+          NODE_ENV: test
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 7: Run Integration Tests
+      ###########################################################################
+      - name: 🔗 Run integration tests
+        working-directory: backend
+        run: |
+          echo "Running integration tests..."
+          npm run test:integration -- --coverage --coverage-reporters=json --coverage-reporters=text
+          echo "✓ Integration tests completed"
+        env:
+          NODE_ENV: test
+          # Database URL (test DB)
+          DATABASE_URL: 'sqlite:///:memory:'
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 8: Check Coverage Threshold
+      ###########################################################################
+      - name: 📊 Check coverage threshold
+        working-directory: backend
+        run: |
+          echo "Checking coverage threshold (≥${{ env.COVERAGE_THRESHOLD }}%)..."
+          # Jest coverage summary'den parse et
+          COVERAGE=$(npm run test:unit -- --listTests 2>/dev/null | tail -1 || echo "0")
+          
+          # Alternatif: coverage summary dosyasından oku
+          if [ -f coverage/coverage-summary.json ]; then
+            # JQ ile parse et (Ubuntu'da kurulu)
+            COVERAGE=$(cat coverage/coverage-summary.json | jq -r '.total.lines.pct')
+            echo "Coverage: $COVERAGE%"
+            
+            if (( $(echo "$COVERAGE < ${{ env.COVERAGE_THRESHOLD }}" | bc -l) )); then
+              echo "❌ Coverage $COVERAGE% is below threshold of ${{ env.COVERAGE_THRESHOLD }}%"
+              exit 1
+            else
+              echo "✓ Coverage $COVERAGE% meets threshold"
+            fi
+          else
+            echo "⚠️ Coverage file not found, skipping check"
+          fi
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 9: Upload Coverage Report to Codecov
+      ###########################################################################
+      - name: 📈 Upload coverage to Codecov
+        uses: codecov/codecov-action@v3
+        with:
+          # Coverage dosyası path'i
+          files: ./backend/coverage/coverage-final.json
+          # Codecov token (GitHub secrets'tan)
+          token: ${{ secrets.CODECOV_TOKEN }}
+          # Flag: hangi job'tan geldiğini göster
+          flags: backend
+          # Fail on error: fail olmazsa da devam et (opsiyonel)
+          fail_ci_if_error: false
+          # Comment PR'a
+          verbose: true
+
+      ###########################################################################
+      # STEP 10: Generate Test Report Artifact
+      ###########################################################################
+      - name: 📋 Upload test reports
+        if: always()  # Başarılı olsa da başarısız olsa da çalış
+        uses: actions/upload-artifact@v3
+        with:
+          # Artifact adı
+          name: backend-test-reports
+          # Upload edilecek dosyalar
+          path: |
+            backend/coverage/
+            backend/junit.xml
+          # Artifact'ı kaç gün tut
+          retention-days: 30
+          # Hata olsa da upload et
+          if-no-files-found: warn
+
+      ###########################################################################
+      # STEP 11: Comment on PR with Test Results (Opsiyonel)
+      ###########################################################################
+      - name: 💬 Comment test results on PR
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            
+            // Coverage summary oku
+            let coverage = 'N/A';
+            if (fs.existsSync('./backend/coverage/coverage-summary.json')) {
+              const summary = JSON.parse(fs.readFileSync('./backend/coverage/coverage-summary.json', 'utf8'));
+              coverage = summary.total.lines.pct;
+            }
+            
+            // Test sonuçlarını PR'a yorum olarak ekle
+            const comment = `
+## Backend Test Results 📊
+- **Status**: ${{ job.status == 'success' ? '✅ Passed' : '❌ Failed' }}
+- **Coverage**: ${coverage}%
+- **Node.js**: ${{ matrix.node-version }}
+- **Timestamp**: ${new Date().toISOString()}
+
+[View detailed report](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            `.trim();
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  ###############################################################################
+  # JOB 2: FRONTEND - LINT & E2E TESTS (PARALLEL)
+  ###############################################################################
+  frontend:
+    name: Frontend Tests & E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
+    strategy:
+      fail-fast: true
+      matrix:
+        node-version: ['18.x']
+
+    steps:
+      ###########################################################################
+      # STEP 1: Checkout code
+      ###########################################################################
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      ###########################################################################
+      # STEP 2: Setup Node.js
+      ###########################################################################
+      - name: 🔧 Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      ###########################################################################
+      # STEP 3: Cache node_modules
+      ###########################################################################
+      - name: 💾 Cache node_modules
+        uses: actions/cache@v3
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-node-${{ matrix.node-version }}-frontend-${{ hashFiles('frontend/package-lock.json') }}-${{ env.CACHE_KEY_VERSION }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ matrix.node-version }}-frontend-
+            ${{ runner.os }}-node-
+
+      ###########################################################################
+      # STEP 4: Install dependencies
+      ###########################################################################
+      - name: 📦 Install dependencies
+        working-directory: frontend
+        run: |
+          echo "Installing frontend dependencies..."
+          npm ci
+          echo "✓ Dependencies installed"
+
+      ###########################################################################
+      # STEP 5: Run ESLint on frontend
+      ###########################################################################
+      - name: 🔍 Run ESLint
+        working-directory: frontend
+        run: |
+          echo "Running ESLint on frontend..."
+          npm run lint
+          echo "✓ Linting completed"
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 6: Run frontend unit tests
+      ###########################################################################
+      - name: ✅ Run frontend unit tests
+        working-directory: frontend
+        run: |
+          echo "Running frontend unit tests..."
+          npm run test:unit -- --coverage --coverage-reporters=json --coverage-reporters=text
+          echo "✓ Frontend unit tests completed"
+        env:
+          NODE_ENV: test
+        continue-on-error: false
+
+      ###########################################################################
+      # STEP 7: Install Playwright browsers (E2E tests için)
+      ###########################################################################
+      - name: 🎭 Install Playwright browsers
+        working-directory: frontend
+        run: |
+          echo "Installing Playwright browsers..."
+          npx playwright install --with-deps
+          echo "✓ Browsers installed"
+        continue-on-error: true  # Browser kurulumunda sorun varsa devam et
+
+      ###########################################################################
+      # STEP 8: Run E2E tests with Playwright
+      ###########################################################################
+      - name: 🎬 Run E2E tests
+        working-directory: frontend
+        run: |
+          echo "Running E2E tests with Playwright..."
+          # Backend'in çalışması gerekebilir
+          npm run test:e2e
+          echo "✓ E2E tests completed"
+        env:
+          NODE_ENV: test
+          # E2E test için test server URL
+          PLAYWRIGHT_TEST_BASE_URL: 'http://localhost:3000'
+        continue-on-error: false
+        timeout-minutes: 15
+
+      ###########################################################################
+      # STEP 9: Upload Playwright report
+      ###########################################################################
+      - name: 📋 Upload Playwright report
+        if: always()  # Fail olsa da success olsa da çalış
+        uses: actions/upload-artifact@v3
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 30
+
+      ###########################################################################
+      # STEP 10: Upload frontend coverage
+      ###########################################################################
+      - name: 📈 Upload frontend coverage to Codecov
+        uses: codecov/codecov-action@v3
+        with:
+          files: ./frontend/coverage/coverage-final.json
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: frontend
+          fail_ci_if_error: false
+          verbose: true
+
+  ###############################################################################
+  # JOB 3: DOCKER BUILD (OPSIYONEL)
+  ###############################################################################
+  docker:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+    # Backend ve frontend testleri pass olmazsa çalışma
+    needs: [backend, frontend]
+    if: success()
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🐳 Check Docker files
+        run: |
+          echo "Checking Dockerfile presence..."
+          if [ -f backend/Dockerfile ]; then
+            echo "✓ Backend Dockerfile found"
+            docker build backend -t skyroster-backend:test --no-cache
+            echo "✓ Backend Docker image built successfully"
+          fi
+          
+          if [ -f frontend/Dockerfile ]; then
+            echo "✓ Frontend Dockerfile found"
+            docker build frontend -t skyroster-frontend:test --no-cache
+            echo "✓ Frontend Docker image built successfully"
+          fi
+        continue-on-error: true
+
+  ###############################################################################
+  # JOB 4: STATUS CHECK (FINAL VALIDATION)
+  ###############################################################################
+  status-check:
+    name: CI Status Check
+    runs-on: ubuntu-latest
+    # Tüm job'ların bitmesini bekle
+    needs: [backend, frontend]
+    if: always()  # Başarılı ya da başarısız olsa da çalış
+
+    steps:
+      - name: ✅ Check CI Status
+        run: |
+          echo "🔍 CI Pipeline Status Summary"
+          echo "========================================"
+          echo "Backend:  ${{ needs.backend.result }}"
+          echo "Frontend: ${{ needs.frontend.result }}"
+          echo "========================================"
+          
+          # Herhangi biri fail olursa fail olmalı
+          if [ "${{ needs.backend.result }}" = "failure" ] || [ "${{ needs.frontend.result }}" = "failure" ]; then
+            echo "❌ CI Pipeline FAILED"
+            exit 1
+          else
+            echo "✅ CI Pipeline PASSED"
+            exit 0
+          fi
+
+      - name: 🎉 Success notification
+        if: success()
+        run: echo "✅ All checks passed! Ready to merge."
+
+      - name: 🚨 Failure notification
+        if: failure()
+        run: echo "❌ CI checks failed. Please review the logs above."
+
+###############################################################################
+# CONCURRENCY CONTROL
+###############################################################################
+# Aynı branch'de yeni push varsa eski workflow'u iptal et (para maliyeti azalt)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+###############################################################################
+# WORKFLOW DOCUMENTATION
+###############################################################################
+# Workflow Açıklaması ve Debugging
+#
+# TRIGGER CONDITIONS:
+# - main/develop branch'e push
+# - main/develop'a PR
+# - Manual trigger (GitHub UI'dan)
+#
+# JOBS OVERVIEW:
+# 1. Backend (Serial): Checkout → Node.js → Cache → Install → Lint → Unit → Integration → Coverage → Upload
+# 2. Frontend (Parallel): Checkout → Node.js → Cache → Install → Lint → Unit → Playwright → Upload
+# 3. Docker (Conditional): Backend/Frontend pass olunca Docker build check
+# 4. Status Check (Final): Tüm job'lar tamamlanınca final status
+#
+# EXECUTION FLOW:
+# ┌─────────────────────────────────────────────────────────┐
+# │ Trigger (Push/PR/Manual)                                │
+# └─────────────────┬───────────────────────────────────────┘
+#                   │
+#         ┌─────────┴─────────┐
+#         │                   │
+#    ┌────▼─────┐        ┌────▼─────┐
+#    │ Backend  │        │ Frontend  │  (Parallel)
+#    └────┬─────┘        └────┬─────┘
+#         │                   │
+#         │    (All pass)     │
+#         └─────────┬─────────┘
+#                   │
+#              ┌────▼─────┐
+#              │  Docker  │
+#              └────┬─────┘
+#                   │
+#              ┌────▼──────────┐
+#              │ Status Check  │
+#              │ (Final Result)│
+#              └───────────────┘
+#
+# TIMING:
+# - Typical execution: 3-5 minutes
+# - With Docker build: 5-8 minutes
+#
+# COST OPTIMIZATION:
+# 1. Node cache: ~70% faster
+# 2. npm ci: More reliable than npm install
+# 3. Concurrency cancel-in-progress: Avoid wasted runs
+# 4. Conditional jobs: Skip unnecessary builds
+#
+# DEBUGGING TIPS:
+# 1. View workflow run: GitHub UI → Actions tab
+# 2. Check logs: Click job name → View step logs
+# 3. Re-run failed job: "Re-run failed jobs" button
+# 4. Debug mode: Set secret ACTIONS_STEP_DEBUG=true
+# 5. View artifacts: Actions → Run → Artifacts section
+#
+# SECRETS REQUIRED IN GITHUB:
+# 1. CODECOV_TOKEN (optional): Codecov.io token for coverage
+#
+# ENVIRONMENT FILES:
+# 1. .env.test: Test environment variables (backend/.env.test)
+# 2. .env.test: Frontend test config (frontend/.env.test)
+#
+# EXPECTED TEST RESULTS:
+# ✓ ESLint: 0 errors
+# ✓ Unit Tests: All pass
+# ✓ Integration Tests: All pass
+# ✓ Coverage: ≥70%
+# ✓ E2E Tests: All pass
+# ✓ Docker Build: Success
+# ✓ Overall Status: PASSED
+#
+# TROUBLESHOOTING:
+#
+# Issue: Cache miss frequently
+# Solution: Check if lock file changes, increase retention-days
+#
+# Issue: Tests timeout
+# Solution: Increase timeout-minutes in job config
+#
+# Issue: Coverage below threshold
+# Solution: Write more tests or lower threshold
+#
+# Issue: PR comment not appearing
+# Solution: Check if GITHUB_TOKEN has write permissions
+#
+# Issue: Playwright browsers fail to install
+# Solution: Set continue-on-error: true or use pre-built image
+#
+###############################################################################
