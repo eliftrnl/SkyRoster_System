@@ -1,6 +1,8 @@
 services:
   mysql:
     image: mysql:8.0
+    # Yalnızca yerel demo: backend, compose ağı içinden TLS olmadan bağlanır
+    command: --default-authentication-plugin=mysql_native_password
     environment:
       MYSQL_ROOT_PASSWORD: rootpassword
       MYSQL_DATABASE: new_schemaSkyroster_db

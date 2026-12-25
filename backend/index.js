@@ -63,6 +63,8 @@ try {
     user: DB_USER,
     password: DB_PASS,
     database: DB_NAME,
+    // MySQL 8 varsayılan girişi için; anahtar yalnızca yerel makinede istenir
+    allowPublicKeyRetrieval: ['127.0.0.1', 'localhost'].includes(DB_HOST),
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
