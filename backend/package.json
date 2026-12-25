@@ -1,22 +1,14 @@
 {
-  "name": "flight-api",
+  "name": "skyroster-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "SkyRoster uçuş ekibi planlama API",
   "main": "index.js",
   "scripts": {
-    "test": "jest --passWithNoTests",
-    "test:unit": "jest tests/unit --passWithNoTests",
-    "test:integration": "jest tests/integration --passWithNoTests",
-    "test:performance": "jest tests/performance --passWithNoTests",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
-    "test:coverage:report": "jest --coverage && open coverage/lcov-report/index.html",
-    "test:verbose": "jest --verbose",
-    "test:debug": "node --inspect-brk node_modules/.bin/jest --runInBand"
+    "start": "node index.js",
+    "test": "jest"
   },
-  "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -28,8 +20,6 @@
   },
   "devDependencies": {
     "jest": "^29.0.0",
-    "supertest": "^6.3.0",
-    "jest-junit": "^16.0.0",
-    "dotenv": "^16.0.0"
+    "supertest": "^6.3.0"
   }
 }

@@ -3,7 +3,7 @@ const cors = require('cors');
 const { login, authenticateToken } = require('./auth');
 
 const app = express();
-const port = 3000;
+const port = process.env.BACKEND_PORT || 3000;
 
 console.log('INDEX.JS LOADED');
 
@@ -53,7 +53,7 @@ const mysql = require('mysql2/promise');
 // Use environment variables when available, otherwise default to local dev values
 const DB_HOST = process.env.DB_HOST || '127.0.0.1';
 const DB_USER = process.env.DB_USER || 'apiuser';
-const DB_PASS = process.env.DB_PASS || 'apipassword';
+const DB_PASS = process.env.DB_PASSWORD || 'apipassword';
 const DB_NAME = process.env.DB_NAME || 'new_schemaSkyroster_db';
 
 let pool;

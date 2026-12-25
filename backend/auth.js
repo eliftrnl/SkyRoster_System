@@ -1,8 +1,10 @@
 const jwt = require('jsonwebtoken');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
-const JWT_SECRET = 'gizli_anahtar';
+// JWT_SECRET tanımlı değilse her açılışta rastgele bir anahtar üretilir
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 
 // Load users from JSON file
 let MOCK_USERS = {};
@@ -28,8 +30,6 @@ try {
 // LOGIN: POST /auth/login (Mock version - no DB required)
 function login(req, res, pool) {
   const { username, password } = req.body;
-
-  console.log('LOGIN BODY:', req.body);
 
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password required' });
