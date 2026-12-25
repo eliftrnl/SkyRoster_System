@@ -27,7 +27,8 @@ jobs:
         run: |
           sleep 5
           TOKEN=$(curl -sf localhost:3000/auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' | jq -r .token)
-          curl -sf localhost:3000/flights -H "Authorization: Bearer $TOKEN" | jq -e 'length > 0'
+          curl -sf localhost:3000/flights -H "Authorization: Bearer $TOKEN" | jq -e 'length > 0' > /dev/null
+          curl -sf localhost:3000/roster/generate -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"flight_id":1}' | jq -e '(.passengers|length) > 0 and (.pilots|length) >= 2'
           curl -sf localhost:5501/index.html > /dev/null
       - if: failure()
         run: docker compose logs
